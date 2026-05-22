@@ -55,18 +55,29 @@ KEY_CAT_COLS = ["Contract", "InternetService", "PaymentMethod",
 
 
 def analyze_missing(df):
-    """[1] 결측치 비율 분석 (텍스트 출력만).
+    """[1] 결측치 비율 분석 — Heatmap으로 시각화.
 
-    시각화는 analyze_categorical()의 첫 번째 패널(05_barplot.png)에 포함된다.
+    모든 컬럼의 결측률(%)을 1×N 행렬로 변환해 Heatmap으로 표시한다.
+    단순 Barplot(막대 1개)보다 "어느 컬럼이 깨끗한지" 전체 그림이 한눈에 들어온다.
     """
     print("=" * 60)
     print("[1] 결측치 비율 분석")
     miss = df.isnull().sum()
     miss_pct = (miss / len(df) * 100).round(2)
     table = pd.DataFrame({"결측 수": miss, "결측률(%)": miss_pct})
-    with_missing = table[table["결측 수"] > 0]  # 결측치 있는 컬럼만 표시
+    with_missing = table[table["결측 수"] > 0]
     print(with_missing.to_string() if not with_missing.empty else "  결측치 없음 (0건)")
-    return miss_pct  # analyze_categorical에서 첫 패널로 사용
+
+    # 전체 컬럼을 1×N 행렬로 만들어 heatmap — 색으로 결측 심각도를 한눈에 파악
+    matrix = miss_pct.values.reshape(1, -1)
+    fig, ax = plt.subplots(figsize=(14, 2))
+    sns.heatmap(matrix, xticklabels=miss_pct.index, yticklabels=["결측률(%)"],
+                annot=True, fmt=".2f", cmap="Reds", linewidths=0.5,
+                vmin=0, vmax=max(miss_pct.max(), 1), ax=ax)
+    ax.set_title("컬럼별 결측치 비율 Heatmap (%)")
+    ax.tick_params(axis="x", rotation=45)
+    plt.tight_layout()
+    _save("01_missing_heatmap.png")
 
 
 def analyze_histogram(df):
@@ -154,35 +165,16 @@ def analyze_target(df):
     print(f"  이탈(Yes): {counts['Yes']}건 ({ratio['Yes']:.1%})")
 
 
-def analyze_categorical(df, miss_pct):
-    """[6] Barplot — 결측치 비율 + 주요 범주형 변수별 이탈률.
+def analyze_categorical(df):
+    """[6] 주요 범주형 변수별 이탈률 시각화 (Barplot).
 
-    첫 번째 패널: 컬럼별 결측치 비율 (miss_pct는 analyze_missing의 반환값).
-    나머지 6개 패널: 범주형 변수별 평균 이탈률(Churn_num의 mean).
+    각 범주형 변수의 카테고리별 평균 이탈률(Churn_num의 mean)을 막대 그래프로 표시.
     이탈률이 높은 카테고리를 왼쪽에 정렬(sort_values)해 한눈에 비교 가능하게 한다.
     """
     print("=" * 60)
     print("[6] 주요 범주형 변수별 이탈률 (Barplot)")
-
-    # 2행 4열(8칸) — 결측치 1 + 범주형 6 = 7개 패널 사용, 마지막 1칸 비움
-    fig, axes = plt.subplots(2, 4, figsize=(18, 8))
-    axes_flat = axes.flatten()
-
-    # 첫 번째 패널: 결측치 비율 barplot
-    miss_plot = miss_pct[miss_pct > 0]
-    if miss_plot.empty:
-        axes_flat[0].text(0.5, 0.5, "결측치 없음", ha="center", va="center", fontsize=11)
-        axes_flat[0].axis("off")
-    else:
-        axes_flat[0].bar(miss_plot.index, miss_plot.values, color="coral")
-        axes_flat[0].tick_params(axis="x", rotation=25)
-        for i, v in enumerate(miss_plot.values):
-            axes_flat[0].text(i, v + 0.01, f"{v:.2f}%", ha="center", fontsize=8)
-    axes_flat[0].set_title("결측치 비율 (%)")
-    axes_flat[0].set_ylabel("결측률 (%)")
-
-    # 나머지 패널: 범주형 변수별 이탈률
-    for ax, col in zip(axes_flat[1:], KEY_CAT_COLS):
+    fig, axes = plt.subplots(2, 3, figsize=(14, 8))
+    for ax, col in zip(axes.flatten(), KEY_CAT_COLS):
         # 카테고리별 이탈률 = Churn_num(0/1)의 평균
         rate = df.groupby(col)["Churn_num"].mean().sort_values(ascending=False)
         ax.bar(rate.index, rate.values, color="steelblue")
@@ -194,11 +186,7 @@ def analyze_categorical(df, miss_pct):
         for i, v in enumerate(rate.values):
             ax.text(i, v + 0.01, f"{v:.2f}", ha="center", fontsize=8)
         print(f"  {col}: {dict(rate.round(3))}")
-
-    # 마지막 빈 칸 숨김
-    axes_flat[-1].axis("off")
-
-    plt.suptitle("Barplot — 결측치 비율 & 범주형 변수별 이탈률", fontsize=13)
+    plt.suptitle("주요 범주형 변수별 이탈률 (Barplot)", fontsize=13)
     plt.tight_layout()
     _save("05_barplot.png")
 
@@ -234,12 +222,12 @@ def main():
     df_raw = load_data()
     df = prep(df_raw)
 
-    miss_pct = analyze_missing(df)
+    analyze_missing(df)
     analyze_histogram(df)
     analyze_boxplot(df)
     analyze_heatmap(df)
     analyze_target(df)
-    analyze_categorical(df, miss_pct)
+    analyze_categorical(df)
     print_summary(df)
 
     print("=" * 60)
