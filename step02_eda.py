@@ -117,8 +117,8 @@ def analyze_boxplot(df):
         sns.boxplot(data=df, x=TARGET_COLUMN, y=col, ax=ax,
                     order=["No", "Yes"], hue=TARGET_COLUMN,
                     palette={"No": "steelblue", "Yes": "coral"}, legend=False)
-        ax.set_title(f"{col} by Churn")
-    plt.suptitle("수치형 변수 Boxplot (Churn별)", fontsize=13)
+        ax.set_title(col)
+    plt.suptitle("이상치 탐색 — 수치형 변수 Boxplot (Churn별 분포)", fontsize=13)
     plt.tight_layout()
     _save("03_boxplot.png")
 
