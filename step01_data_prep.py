@@ -1,4 +1,4 @@
-# Telco 고객 이탈 데이터 로드·기본 구조 확인 모듈 (STEP 01)
+
 """STEP 01 - 데이터 준비.
 
 공개 데이터셋(Telco Customer Churn)을 로드해 기본 구조를 확인하고,
@@ -13,7 +13,7 @@ DATA_PATH = "WA_Fn-UseC_-Telco-Customer-Churn.csv"
 # 타겟 변수
 TARGET_COLUMN = "Churn"
 
-# 데이터셋 소개 (PDF 제출용)
+# 데이터셋 소개
 DATASET_INTRO = (
     "Telco Customer Churn - 통신사 고객 이탈 예측용 공개 데이터셋. "
     "출처: Kaggle (blastchar/telco-customer-churn). "
@@ -21,7 +21,7 @@ DATASET_INTRO = (
     "이탈 여부(Churn)를 포함한다. 지도학습(이진 분류) 문제."
 )
 
-# 컬럼 설명 표 (PDF 제출용)
+# 컬럼 설명 표
 COLUMN_DESCRIPTIONS = {
     "customerID": "고객 고유 식별자",
     "gender": "성별 (Male/Female)",
@@ -48,12 +48,12 @@ COLUMN_DESCRIPTIONS = {
 
 
 def load_data(path=DATA_PATH):
-    """CSV를 읽어 DataFrame을 반환한다."""
+    """CSV를 읽어 DataFrame을 반환."""
     return pd.read_csv(path)
 
 
 def describe_columns():
-    """컬럼 설명 표를 DataFrame으로 반환한다 (출력/PDF용)."""
+    """컬럼 설명 표를 DataFrame으로 반환."""
     return pd.DataFrame(
         {"컬럼": list(COLUMN_DESCRIPTIONS.keys()),
          "설명": list(COLUMN_DESCRIPTIONS.values())}

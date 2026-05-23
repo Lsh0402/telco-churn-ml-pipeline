@@ -1,26 +1,34 @@
-# Telco 고객 이탈 탐색적 데이터 분석 모듈 (STEP 02)
+
 """STEP 02 - EDA.
 
-결측치 분석, 이상치 탐색, 변수 분포 시각화, 상관관계 분석, 타겟 분포 확인.
-그래프는 output/step02/ 에 저장된다.
+분석 5가지를 순서대로 수행하고, 각 분석에 가장 적합한 시각화를 적용.
+  1. 결측치 비율 분석   -> Heatmap
+  2. 이상치 탐색        -> Boxplot
+  3. 변수 분포 시각화   -> Histogram
+  4. 상관관계 분석      -> Heatmap
+  5. 타겟 변수 분포 확인 -> Countplot
+마지막으로 분석 결과(데이터 품질 문제 / 불균형 여부 / 주요 변수 특징)를 정리.
+그래프는 output/step02/ 에 저장.
 """
 
 import os
 import matplotlib
-matplotlib.use("Agg")  # 화면 출력 없이 파일로 저장하는 백엔드 설정 (서버/스크립트 환경용)
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import seaborn as sns
 import pandas as pd
 
 from step01_data_prep import load_data, TARGET_COLUMN
 
-# 그래프 저장 경로 — 없으면 자동 생성
 OUTPUT_DIR = os.path.join("output", "step02")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-# Windows 한글 폰트 설정 (Malgun Gothic), 마이너스 기호 깨짐 방지
+# Windows 한글 폰트 설정, 마이너스 기호 깨짐 방지
 plt.rcParams["font.family"] = "Malgun Gothic"
 plt.rcParams["axes.unicode_minus"] = False
+
+# 연속형으로 다룰 수치형 컬럼 (SeniorCitizen은 0/1이라 의미상 범주형 -> 제외)
+NUMERIC_COLS = ["tenure", "MonthlyCharges", "TotalCharges"]
 
 
 def _save(name):
@@ -34,10 +42,9 @@ def _save(name):
 def prep(df):
     """EDA용 최소 전처리.
 
-    - TotalCharges: 원본이 object(문자열)라 숫자로 변환 필요.
-      공백 문자열("")이 11건 있어 to_numeric의 errors='coerce'로 NaN 처리.
-    - customerID: 고객 식별자라 분석 대상 아님 → 제거.
-    - Churn_num: 상관관계 계산용 수치형 타겟 (Yes→1, No→0).
+    - TotalCharges: 원본이 object(문자열)라 숫자로 변환. 공백 11건은 NaN 처리.
+    - customerID: 식별자라 분석 대상 아님 -> 제거.
+    - Churn_num: 상관관계 계산용 수치형 타겟 (Yes->1, No->0).
     """
     out = df.copy()
     out["TotalCharges"] = pd.to_numeric(out["TotalCharges"], errors="coerce")
@@ -46,19 +53,11 @@ def prep(df):
     return out
 
 
-# EDA에서 수치형으로 다룰 컬럼 (SeniorCitizen은 의미상 범주형이라 제외)
-NUMERIC_COLS = ["tenure", "MonthlyCharges", "TotalCharges"]
-
-# 이탈률 비교에 의미 있는 범주형 컬럼 6개 선정
-KEY_CAT_COLS = ["Contract", "InternetService", "PaymentMethod",
-                "gender", "Partner", "PaperlessBilling"]
-
-
 def analyze_missing(df):
-    """[1] 결측치 비율 분석 — Heatmap으로 시각화.
+    """[1] 결측치 비율 분석 -> Heatmap.
 
-    모든 컬럼의 결측률(%)을 1×N 행렬로 변환해 Heatmap으로 표시한다.
-    단순 Barplot(막대 1개)보다 "어느 컬럼이 깨끗한지" 전체 그림이 한눈에 들어온다.
+    모든 컬럼의 결측률(%)을 1xN 행렬로 만들어 Heatmap으로 표시한다.
+    결측 없는 컬럼은 0(밝은 색)으로 나와 어느 컬럼이 깨끗한지 한눈에 보인다.
     """
     print("=" * 60)
     print("[1] 결측치 비율 분석")
@@ -68,61 +67,33 @@ def analyze_missing(df):
     with_missing = table[table["결측 수"] > 0]
     print(with_missing.to_string() if not with_missing.empty else "  결측치 없음 (0건)")
 
-    # 전체 컬럼을 1×N 행렬로 만들어 heatmap — 색으로 결측 심각도를 한눈에 파악
-    matrix = miss_pct.values.reshape(1, -1)
-    fig, ax = plt.subplots(figsize=(14, 2))
+    matrix = miss_pct.values.reshape(1, -1)  
+    _, ax = plt.subplots(figsize=(14, 2))
     sns.heatmap(matrix, xticklabels=miss_pct.index, yticklabels=["결측률(%)"],
                 annot=True, fmt=".2f", cmap="Reds", linewidths=0.5,
                 vmin=0, vmax=max(miss_pct.max(), 1), ax=ax)
-    ax.set_title("컬럼별 결측치 비율 Heatmap (%)")
+    ax.set_title("결측치 비율 분석 — 컬럼별 결측률 Heatmap (%)")
     ax.tick_params(axis="x", rotation=45)
     plt.tight_layout()
     _save("01_missing_heatmap.png")
 
 
-def analyze_histogram(df):
-    """[2] 수치형 변수 분포 시각화 (Histogram).
+def analyze_outliers(df):
+    """[2] 이상치 탐색 -> Boxplot.
 
-    tenure(가입 기간), MonthlyCharges(월 청구액), TotalCharges(누적 청구액)의
-    분포를 히스토그램으로 확인한다. 각 변수의 기초 통계량도 함께 출력.
+    수치형 변수별 Boxplot으로 사분위 범위 밖 이상치를 시각적으로 확인하고,
+    IQR(Q1-1.5*IQR ~ Q3+1.5*IQR) 기준 이상치 개수를 수치로 출력한다.
     """
     print("=" * 60)
-    print("[2] 수치형 변수 분포 (Histogram)")
-    fig, axes = plt.subplots(1, 3, figsize=(14, 4))
+    print("[2] 이상치 탐색 (Boxplot + IQR)")
+    _, axes = plt.subplots(1, 3, figsize=(14, 4))
     for ax, col in zip(axes, NUMERIC_COLS):
-        # dropna: TotalCharges의 NaN 11건 제외하고 그림
-        df[col].dropna().hist(bins=30, ax=ax, color="steelblue", edgecolor="white")
+        sns.boxplot(y=df[col], ax=ax, color="steelblue")
         ax.set_title(col)
-        ax.set_xlabel(col)
-        ax.set_ylabel("빈도")
-        print(f"  {col}: mean={df[col].mean():.2f}, std={df[col].std():.2f}, "
-              f"min={df[col].min():.2f}, max={df[col].max():.2f}")
-    plt.suptitle("수치형 변수 분포 (Histogram)", fontsize=13)
+    plt.suptitle("이상치 탐색 — 수치형 변수 Boxplot", fontsize=13)
     plt.tight_layout()
-    _save("02_histogram.png")
+    _save("02_outlier_boxplot.png")
 
-
-def analyze_boxplot(df):
-    """[3] 이상치 탐색 (Boxplot + IQR).
-
-    Churn(이탈 여부)별로 수치형 변수의 분포를 비교한다.
-    IQR(사분위 범위) 방식으로 이상치 개수도 수치로 출력한다.
-    IQR 기준: Q1 - 1.5*IQR ~ Q3 + 1.5*IQR 범위를 벗어나면 이상치.
-    """
-    print("=" * 60)
-    print("[3] 이상치 탐색 (Boxplot + IQR)")
-    fig, axes = plt.subplots(1, 3, figsize=(14, 5))
-    for ax, col in zip(axes, NUMERIC_COLS):
-        # hue=TARGET_COLUMN: seaborn 0.13+ 에서 palette 사용 시 hue 필수
-        sns.boxplot(data=df, x=TARGET_COLUMN, y=col, ax=ax,
-                    order=["No", "Yes"], hue=TARGET_COLUMN,
-                    palette={"No": "steelblue", "Yes": "coral"}, legend=False)
-        ax.set_title(col)
-    plt.suptitle("이상치 탐색 — 수치형 변수 Boxplot (Churn별 분포)", fontsize=13)
-    plt.tight_layout()
-    _save("03_boxplot.png")
-
-    # IQR 방식으로 이상치 수 계산
     for col in NUMERIC_COLS:
         q1, q3 = df[col].quantile(0.25), df[col].quantile(0.75)
         iqr = q3 - q1
@@ -130,74 +101,79 @@ def analyze_boxplot(df):
         print(f"  {col}: IQR=[{q1 - 1.5*iqr:.2f}, {q3 + 1.5*iqr:.2f}], 이상치 {out_cnt}건")
 
 
-def analyze_heatmap(df):
-    """[4] 상관관계 분석 (Heatmap).
+def analyze_distribution(df):
+    """[3] 변수 분포 시각화 -> Histogram.
 
-    수치형 변수 + SeniorCitizen(0/1) + Churn_num(0/1) 간의 피어슨 상관계수를
-    히트맵으로 시각화한다. 타겟(Churn_num)과의 상관도로 중요 변수를 파악한다.
+    수치형 변수의 분포를 히스토그램으로 확인하고 기초 통계량을 출력한다.
+    """
+    print("=" * 60)
+    print("[3] 변수 분포 시각화 (Histogram)")
+    _, axes = plt.subplots(1, 3, figsize=(14, 4))
+    for ax, col in zip(axes, NUMERIC_COLS):
+        df[col].dropna().hist(bins=30, ax=ax, color="steelblue", edgecolor="white")
+        ax.set_title(col)
+        ax.set_xlabel(col)
+        ax.set_ylabel("빈도")
+        print(f"  {col}: mean={df[col].mean():.2f}, std={df[col].std():.2f}, "
+              f"min={df[col].min():.2f}, max={df[col].max():.2f}")
+    plt.suptitle("변수 분포 시각화 — 수치형 변수 Histogram", fontsize=13)
+    plt.tight_layout()
+    _save("03_distribution_histogram.png")
+
+
+def analyze_correlation(df):
+    """[4] 상관관계 분석 -> Heatmap.
+
+    수치형 변수 + SeniorCitizen(0/1) + Churn_num(0/1) 간 피어슨 상관계수를
+    히트맵으로 표시한다. Churn_num과의 상관도로 이탈 관련 변수를 파악한다.
     """
     print("=" * 60)
     print("[4] 상관관계 분석 (Heatmap)")
-    # SeniorCitizen은 수치형(0/1)이라 상관계수 계산 가능 → 포함
     corr_cols = NUMERIC_COLS + ["SeniorCitizen", "Churn_num"]
     corr = df[corr_cols].corr()
     print(corr.round(3).to_string())
 
-    fig, ax = plt.subplots(figsize=(6, 5))
+    _, ax = plt.subplots(figsize=(6, 5))
     sns.heatmap(corr, annot=True, fmt=".2f", cmap="coolwarm",
                 ax=ax, square=True, linewidths=0.5)
-    ax.set_title("상관관계 Heatmap")
+    ax.set_title("상관관계 분석 — 상관계수 Heatmap")
     plt.tight_layout()
-    _save("04_heatmap.png")
+    _save("04_correlation_heatmap.png")
 
 
 def analyze_target(df):
-    """[5] 타겟 변수 분포 확인 (Churn).
+    """[5] 타겟 변수 분포 확인 -> Countplot.
 
-    이탈(Yes) / 유지(No) 건수와 비율을 출력한다.
-    클래스 불균형(약 3:1) 여부를 파악하는 것이 목적.
+    Churn(이탈 여부) 클래스별 고객 수를 Countplot으로 표시하고,
+    건수와 비율을 출력해 클래스 불균형을 확인한다.
     """
     print("=" * 60)
-    print("[5] 타겟 변수 분포 (Churn)")
+    print("[5] 타겟 변수 분포 확인 (Countplot)")
     counts = df[TARGET_COLUMN].value_counts()
     ratio = df[TARGET_COLUMN].value_counts(normalize=True)
     print(f"  유지(No) : {counts['No']}건 ({ratio['No']:.1%})")
     print(f"  이탈(Yes): {counts['Yes']}건 ({ratio['Yes']:.1%})")
 
-
-def analyze_categorical(df):
-    """[6] 주요 범주형 변수별 이탈률 시각화 (Barplot).
-
-    각 범주형 변수의 카테고리별 평균 이탈률(Churn_num의 mean)을 막대 그래프로 표시.
-    이탈률이 높은 카테고리를 왼쪽에 정렬(sort_values)해 한눈에 비교 가능하게 한다.
-    """
-    print("=" * 60)
-    print("[6] 주요 범주형 변수별 이탈률 (Barplot)")
-    fig, axes = plt.subplots(2, 3, figsize=(14, 8))
-    for ax, col in zip(axes.flatten(), KEY_CAT_COLS):
-        # 카테고리별 이탈률 = Churn_num(0/1)의 평균
-        rate = df.groupby(col)["Churn_num"].mean().sort_values(ascending=False)
-        ax.bar(rate.index, rate.values, color="steelblue")
-        ax.set_title(f"{col}별 이탈률")
-        ax.set_ylabel("이탈률")
-        ax.set_ylim(0, 1)
-        ax.tick_params(axis="x", rotation=25)
-        # 막대 위에 수치 표기
-        for i, v in enumerate(rate.values):
-            ax.text(i, v + 0.01, f"{v:.2f}", ha="center", fontsize=8)
-        print(f"  {col}: {dict(rate.round(3))}")
-    plt.suptitle("주요 범주형 변수별 이탈률 (Barplot)", fontsize=13)
+    _, ax = plt.subplots(figsize=(5, 4))
+    sns.countplot(data=df, x=TARGET_COLUMN, order=["No", "Yes"],
+                  hue=TARGET_COLUMN, palette={"No": "steelblue", "Yes": "coral"},
+                  legend=False, ax=ax)
+    ax.set_title("타겟 변수 분포 — Churn Countplot")
+    ax.set_xlabel("Churn")
+    ax.set_ylabel("고객 수")
+    # 막대 위에 건수 표기
+    for p in ax.patches:
+        ax.annotate(f"{int(p.get_height())}",
+                    (p.get_x() + p.get_width() / 2, p.get_height()),
+                    ha="center", va="bottom", fontsize=10)
     plt.tight_layout()
-    _save("05_barplot.png")
+    _save("05_target_countplot.png")
 
 
 def print_summary(df):
-    """[7] EDA 결과 요약 출력 (PDF 분석 결과 작성용).
-
-    데이터 품질 문제 / 클래스 불균형 여부 / 주요 변수 특징을 정리해 출력한다.
-    """
+    """[6] 분석 결과 작성 — 데이터 품질 문제 / 불균형 여부 / 주요 변수 특징."""
     print("=" * 60)
-    print("[7] 분석 결과 요약")
+    print("[6] 분석 결과 작성")
     counts = df[TARGET_COLUMN].value_counts()
     ratio = df[TARGET_COLUMN].value_counts(normalize=True)
     print()
@@ -206,29 +182,27 @@ def print_summary(df):
     print("  - SeniorCitizen: 의미상 범주형이나 int(0/1)로 저장됨")
     print("  - 나머지 19개 컬럼 결측치 없음")
     print()
-    print("▶ 클래스 불균형 여부")
+    print("▶ 불균형 여부")
     print(f"  - 유지(No): {counts['No']}건 ({ratio['No']:.1%}), 이탈(Yes): {counts['Yes']}건 ({ratio['Yes']:.1%})")
-    print("  - 불균형 존재 (약 3:1). ROC-AUC / F1-score 기준 사용 권장")
+    print("  - 클래스 불균형 존재 (약 3:1). ROC-AUC / F1-score 기준 사용 권장")
     print()
     print("▶ 주요 변수 특징")
-    print("  - tenure: 장기 고객일수록 이탈률 낮음 (Boxplot 참고)")
-    print("  - MonthlyCharges: 이탈 고객이 유지 고객보다 높은 경향")
-    print("  - Contract: Month-to-month 고객 이탈률 가장 높음")
-    print("  - InternetService: Fiber optic 고객 이탈률 높음")
-    print("  - TotalCharges-tenure 상관 높음 (Heatmap 참고, 다중공선성 주의)")
+    print("  - tenure: Churn_num과 음의 상관(-0.35) -> 장기 고객일수록 이탈 적음")
+    print("  - MonthlyCharges: Churn_num과 양의 상관(+0.19) -> 월 청구액 높을수록 이탈 경향")
+    print("  - TotalCharges: tenure와 강한 양의 상관(0.83) -> 다중공선성 주의")
+    print("  - SeniorCitizen: Churn_num과 양의 상관(+0.15) -> 고령자 이탈 다소 높음")
 
 
 def main():
     df_raw = load_data()
     df = prep(df_raw)
 
-    analyze_missing(df)
-    analyze_histogram(df)
-    analyze_boxplot(df)
-    analyze_heatmap(df)
-    analyze_target(df)
-    analyze_categorical(df)
-    print_summary(df)
+    analyze_missing(df)       # 1. 결측치 비율 분석 -> Heatmap
+    analyze_outliers(df)      # 2. 이상치 탐색       -> Boxplot
+    analyze_distribution(df)  # 3. 변수 분포 시각화  -> Histogram
+    analyze_correlation(df)   # 4. 상관관계 분석     -> Heatmap
+    analyze_target(df)        # 5. 타겟 변수 분포    -> Countplot
+    print_summary(df)         # 6. 분석 결과 작성
 
     print("=" * 60)
     print(f"STEP 02 완료. 이미지 저장 위치: {os.path.abspath(OUTPUT_DIR)}")
